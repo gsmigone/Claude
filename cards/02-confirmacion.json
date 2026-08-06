@@ -1,0 +1,66 @@
+{
+  "_uso": "Opcional. Usar solo si preferís confirmar con tarjeta en vez del mensaje HTML en el hilo (ver cards/mensajes-en-hilo.md). Se publica con la acción 'Publicar tarjeta en un chat o canal', que NO responde dentro del hilo sino en la raíz del canal.",
+  "type": "AdaptiveCard",
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "version": "1.4",
+  "body": [
+    {
+      "type": "ColumnSet",
+      "columns": [
+        {
+          "type": "Column",
+          "width": "auto",
+          "items": [
+            { "type": "TextBlock", "text": "✅", "size": "ExtraLarge" }
+          ]
+        },
+        {
+          "type": "Column",
+          "width": "stretch",
+          "items": [
+            {
+              "type": "TextBlock",
+              "text": "Incidente @{outputs('Numero_incidente')} creado",
+              "weight": "Bolder",
+              "size": "Large",
+              "wrap": true
+            },
+            {
+              "type": "TextBlock",
+              "text": "Reportado por @{triggerOutputs()?['body/from/user/displayName']}",
+              "isSubtle": true,
+              "spacing": "None",
+              "wrap": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "FactSet",
+      "spacing": "Medium",
+      "facts": [
+        { "title": "Título", "value": "@{outputs('Datos_del_formulario')?['titulo']}" },
+        { "title": "Servicio", "value": "@{coalesce(outputs('Datos_del_formulario')?['servicio'], 'No indicado')}" },
+        { "title": "Urgencia", "value": "@{if(equals(outputs('Datos_del_formulario')?['urgencia'], '1'), 'Alta', if(equals(outputs('Datos_del_formulario')?['urgencia'], '2'), 'Media', 'Baja'))}" },
+        { "title": "Impacto", "value": "@{if(equals(outputs('Datos_del_formulario')?['impacto'], '1'), 'Toda el área', if(equals(outputs('Datos_del_formulario')?['impacto'], '2'), 'Grupo pequeño', 'Solo el usuario'))}" },
+        { "title": "Captura", "value": "@{if(greater(length(body('Filtrar_adjuntos_de_imagen')), 0), 'Adjuntada', 'PENDIENTE - respondé en el hilo con la captura')}" }
+      ]
+    },
+    {
+      "type": "TextBlock",
+      "text": "Seguimiento por el portal de ServiceNow. Cualquier dato nuevo, respondé en este hilo.",
+      "wrap": true,
+      "isSubtle": true,
+      "size": "Small",
+      "spacing": "Medium"
+    }
+  ],
+  "actions": [
+    {
+      "type": "Action.OpenUrl",
+      "title": "Ver el incidente en ServiceNow",
+      "url": "@{concat(outputs('Configuracion')['servicenow']['instancia'], '/nav_to.do?uri=incident.do?sys_id=', outputs('SysId_incidente'))}"
+    }
+  ]
+}

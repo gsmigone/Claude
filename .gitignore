@@ -1,0 +1,11 @@
+# Paquete de solución generado por scripts/build_solution.py
+dist/
+
+# Configuración real con IDs y URLs de la organización.
+# El ejemplo (configuracion.ejemplo.json) sí se versiona.
+config/configuracion.json
+
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

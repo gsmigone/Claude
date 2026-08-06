@@ -1,0 +1,245 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "Cuando_se_publica_un_mensaje_en_el_canal": {
+      "type": "OpenApiConnectionNotification",
+      "description": "Mismo trigger que el flujo 1, pero las condiciones de desencadenador son las opuestas: solo respuestas dentro de un hilo Y con archivos adjuntos.",
+      "inputs": {
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "connectionName": "shared_teams",
+          "operationId": "OnNewChannelMessage"
+        },
+        "parameters": {
+          "poller/groupId": "<GUID_DEL_EQUIPO>",
+          "poller/channelId": "19:xxxxxxxx@thread.tacv2"
+        }
+      },
+      "conditions": [
+        { "expression": "@not(empty(coalesce(triggerOutputs()?['body/replyToId'], '')))" },
+        { "expression": "@greater(length(coalesce(triggerOutputs()?['body/attachments'], json('[]'))), 0)" },
+        { "expression": "@not(equals(toLower(coalesce(triggerOutputs()?['body/from/user/id'], '')), '<object_id_entra_de_la_cuenta_que_ejecuta_el_flujo>'))" },
+        { "expression": "@not(contains(coalesce(triggerOutputs()?['body/body/content'], ''), '<!-- BIC -->'))" }
+      ],
+      "runtimeConfiguration": {
+        "concurrency": { "runs": 25 }
+      }
+    }
+  },
+  "actions": {
+    "Configuracion": {
+      "type": "Compose",
+      "description": "Mismo objeto de configuración que el flujo 1.",
+      "runAfter": {},
+      "inputs": {
+        "teams": {
+          "teamId": "<GUID_DEL_EQUIPO>",
+          "channelId": "19:xxxxxxxx@thread.tacv2",
+          "sitioSharePoint": "https://<tenant>.sharepoint.com/sites/<SitioDelEquipo>",
+          "canalSoporteId": "19:yyyyyyyy@thread.tacv2",
+          "cuentaServicioAadId": "<object_id_entra>",
+          "marcadorBot": "<!-- BIC -->"
+        },
+        "servicenow": {
+          "instancia": "https://<empresa>.service-now.com",
+          "tabla": "incident",
+          "correlationDisplay": "Teams-BotIncidentes"
+        },
+        "comportamiento": {
+          "maxAdjuntos": 3,
+          "tamanoMaxMb": 10,
+          "extensionesPermitidas": ["png", "jpg", "jpeg", "gif", "bmp", "webp"]
+        }
+      }
+    },
+
+    "Buscar_incidente_del_hilo": {
+      "type": "OpenApiConnection",
+      "description": "El flujo 1 guardó el id del mensaje raíz en correlation_id. replyToId de esta respuesta es exactamente ese id.",
+      "runAfter": { "Configuracion": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_service-now",
+          "connectionName": "shared_service-now",
+          "operationId": "GetRecords"
+        },
+        "parameters": {
+          "tableType": "@outputs('Configuracion')['servicenow']['tabla']",
+          "sysparm_query": "@concat('correlation_id=', triggerOutputs()?['body/replyToId'], '^correlation_display=', outputs('Configuracion')['servicenow']['correlationDisplay'], '^ORDERBYDESCsys_created_on')",
+          "sysparm_fields": "sys_id,number,short_description,state",
+          "sysparm_limit": 1,
+          "sysparm_exclude_reference_link": true
+        }
+      }
+    },
+
+    "Existe_incidente": {
+      "type": "If",
+      "description": "Si la respuesta del hilo no corresponde a ningún incidente creado por el bot, se ignora en silencio.",
+      "runAfter": { "Buscar_incidente_del_hilo": ["Succeeded"] },
+      "expression": {
+        "and": [
+          { "greater": ["@length(coalesce(body('Buscar_incidente_del_hilo')?['result'], json('[]')))", 0] }
+        ]
+      },
+      "actions": {},
+      "else": {
+        "actions": {
+          "Terminar_sin_incidente": {
+            "type": "Terminate",
+            "runAfter": {},
+            "inputs": { "runStatus": "Cancelled" }
+          }
+        }
+      }
+    },
+
+    "Incidente": {
+      "type": "Compose",
+      "runAfter": { "Existe_incidente": ["Succeeded"] },
+      "inputs": "@first(body('Buscar_incidente_del_hilo')?['result'])"
+    },
+
+    "Numero_incidente": {
+      "type": "Compose",
+      "runAfter": { "Incidente": ["Succeeded"] },
+      "inputs": "@outputs('Incidente')?['number']"
+    },
+
+    "SysId_incidente": {
+      "type": "Compose",
+      "runAfter": { "Numero_incidente": ["Succeeded"] },
+      "inputs": "@outputs('Incidente')?['sys_id']"
+    },
+
+    "Filtrar_adjuntos_de_imagen": {
+      "type": "Query",
+      "runAfter": { "SysId_incidente": ["Succeeded"] },
+      "inputs": {
+        "from": "@take(coalesce(triggerOutputs()?['body/attachments'], json('[]')), outputs('Configuracion')['comportamiento']['maxAdjuntos'])",
+        "where": "@contains(outputs('Configuracion')['comportamiento']['extensionesPermitidas'], toLower(last(split(coalesce(item()?['name'], 'sin.extension'), '.'))))"
+      }
+    },
+
+    "Hay_imagenes_validas": {
+      "type": "If",
+      "runAfter": { "Filtrar_adjuntos_de_imagen": ["Succeeded"] },
+      "expression": {
+        "and": [
+          { "greater": ["@length(body('Filtrar_adjuntos_de_imagen'))", 0] }
+        ]
+      },
+      "actions": {
+
+        "Adjuntar_cada_captura": {
+          "type": "Foreach",
+          "runAfter": {},
+          "foreach": "@body('Filtrar_adjuntos_de_imagen')",
+          "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+          "actions": {
+            "Descargar_archivo_de_SharePoint": {
+              "type": "OpenApiConnection",
+              "runAfter": {},
+              "inputs": {
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+                  "connectionName": "shared_sharepointonline",
+                  "operationId": "GetFileContentByPath"
+                },
+                "parameters": {
+                  "dataset": "@outputs('Configuracion')['teams']['sitioSharePoint']",
+                  "path": "@decodeUriComponent(replace(uriPath(item()?['contentUrl']), uriPath(outputs('Configuracion')['teams']['sitioSharePoint']), ''))",
+                  "inferContentType": true
+                }
+              }
+            },
+            "Adjuntar_a_ServiceNow": {
+              "type": "OpenApiConnection",
+              "runAfter": { "Descargar_archivo_de_SharePoint": ["Succeeded"] },
+              "inputs": {
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/<REEMPLAZAR_POR_EL_ID_DEL_CONECTOR_PERSONALIZADO>",
+                  "connectionName": "shared_servicenowattachments",
+                  "operationId": "CrearAdjunto"
+                },
+                "parameters": {
+                  "table_name": "@outputs('Configuracion')['servicenow']['tabla']",
+                  "table_sys_id": "@outputs('SysId_incidente')",
+                  "file_name": "@item()?['name']",
+                  "Content-Type": "application/octet-stream",
+                  "body": "@body('Descargar_archivo_de_SharePoint')"
+                }
+              }
+            }
+          }
+        },
+
+        "Registrar_en_el_incidente": {
+          "type": "OpenApiConnection",
+          "description": "ServiceNow · Actualizar registro: deja constancia en las notas de trabajo.",
+          "runAfter": { "Adjuntar_cada_captura": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_service-now",
+              "connectionName": "shared_service-now",
+              "operationId": "PatchRecord"
+            },
+            "parameters": {
+              "tableType": "@outputs('Configuracion')['servicenow']['tabla']",
+              "sysId": "@outputs('SysId_incidente')",
+              "item/work_notes": "@concat('Captura de pantalla adjuntada desde Teams por ', triggerOutputs()?['body/from/user/displayName'], ' (', string(length(body('Filtrar_adjuntos_de_imagen'))), ' archivo/s).')"
+            }
+          }
+        },
+
+        "Confirmar_captura_recibida": {
+          "type": "OpenApiConnection",
+          "runAfter": { "Registrar_en_el_incidente": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+              "connectionName": "shared_teams",
+              "operationId": "PostReplyToMessage"
+            },
+            "parameters": {
+              "poster": "Flow bot",
+              "location": "Channel",
+              "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+              "body/recipient/channelId": "@outputs('Configuracion')['teams']['channelId']",
+              "parentMessageId": "@triggerOutputs()?['body/replyToId']",
+              "body/messageBody": "<!-- BIC -->\n<p>📎 Listo, adjunté <b>@{length(body('Filtrar_adjuntos_de_imagen'))}</b> archivo/s al incidente <b>@{outputs('Numero_incidente')}</b>.</p>"
+            }
+          }
+        }
+      },
+      "else": {
+        "actions": {
+          "Avisar_formato_no_valido": {
+            "type": "OpenApiConnection",
+            "runAfter": {},
+            "inputs": {
+              "host": {
+                "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+                "connectionName": "shared_teams",
+                "operationId": "PostReplyToMessage"
+              },
+              "parameters": {
+                "poster": "Flow bot",
+                "location": "Channel",
+                "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+                "body/recipient/channelId": "@outputs('Configuracion')['teams']['channelId']",
+                "parentMessageId": "@triggerOutputs()?['body/replyToId']",
+                "body/messageBody": "<!-- BIC -->\n<p>⚠️ Recibí tu archivo pero no lo pude adjuntar al incidente <b>@{outputs('Numero_incidente')}</b>.</p>\n<p>Solo acepto imágenes (@{join(outputs('Configuracion')['comportamiento']['extensionesPermitidas'], ', ')}) subidas como archivo adjunto con el clip 📎, no pegadas en el texto del mensaje.</p>"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

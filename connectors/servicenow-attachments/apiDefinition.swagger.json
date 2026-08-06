@@ -1,0 +1,140 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "ServiceNow Attachments",
+    "description": "Conector personalizado para la Attachment API de ServiceNow. El conector estándar de ServiceNow crea y actualiza registros pero no permite adjuntar archivos; esta API sí. Se usa para subir la captura de pantalla al incidente.",
+    "version": "1.0"
+  },
+  "host": "EMPRESA.service-now.com",
+  "basePath": "/api/now",
+  "schemes": ["https"],
+  "produces": ["application/json"],
+  "paths": {
+    "/attachment/file": {
+      "post": {
+        "operationId": "CrearAdjunto",
+        "summary": "Adjuntar un archivo a un registro",
+        "description": "Sube un archivo binario y lo asocia a un registro de la tabla indicada.",
+        "consumes": ["application/octet-stream"],
+        "parameters": [
+          {
+            "name": "table_name",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "default": "incident",
+            "x-ms-summary": "Tabla",
+            "description": "Tabla del registro al que se adjunta el archivo."
+          },
+          {
+            "name": "table_sys_id",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "x-ms-summary": "sys_id del registro",
+            "description": "sys_id del incidente devuelto por la acción Crear registro."
+          },
+          {
+            "name": "file_name",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "x-ms-summary": "Nombre del archivo",
+            "description": "Nombre con el que se guarda el adjunto, con extensión."
+          },
+          {
+            "name": "Content-Type",
+            "in": "header",
+            "required": true,
+            "type": "string",
+            "default": "application/octet-stream",
+            "x-ms-summary": "Tipo de contenido",
+            "description": "MIME del archivo. application/octet-stream funciona para cualquier imagen."
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "x-ms-summary": "Contenido del archivo",
+            "description": "Contenido binario del archivo.",
+            "schema": { "type": "string", "format": "binary" }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Adjunto creado",
+            "schema": { "$ref": "#/definitions/RespuestaAdjunto" }
+          },
+          "400": { "description": "Petición inválida (falta table_sys_id o file_name)" },
+          "401": { "description": "Credenciales inválidas" },
+          "403": { "description": "El usuario de integración no tiene permisos sobre sys_attachment" },
+          "default": { "description": "Error" }
+        }
+      }
+    },
+    "/attachment/{sys_id}": {
+      "get": {
+        "operationId": "ObtenerMetadatosAdjunto",
+        "summary": "Obtener los metadatos de un adjunto",
+        "parameters": [
+          {
+            "name": "sys_id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "x-ms-summary": "sys_id del adjunto",
+            "x-ms-url-encoding": "single"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": { "$ref": "#/definitions/RespuestaAdjunto" }
+          },
+          "default": { "description": "Error" }
+        }
+      },
+      "delete": {
+        "operationId": "EliminarAdjunto",
+        "summary": "Eliminar un adjunto",
+        "parameters": [
+          {
+            "name": "sys_id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "x-ms-summary": "sys_id del adjunto",
+            "x-ms-url-encoding": "single"
+          }
+        ],
+        "responses": {
+          "204": { "description": "Eliminado" },
+          "default": { "description": "Error" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "RespuestaAdjunto": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "object",
+          "properties": {
+            "sys_id": { "type": "string", "x-ms-summary": "sys_id del adjunto" },
+            "file_name": { "type": "string", "x-ms-summary": "Nombre del archivo" },
+            "content_type": { "type": "string", "x-ms-summary": "Tipo de contenido" },
+            "size_bytes": { "type": "string", "x-ms-summary": "Tamaño en bytes" },
+            "table_name": { "type": "string", "x-ms-summary": "Tabla" },
+            "table_sys_id": { "type": "string", "x-ms-summary": "sys_id del registro" },
+            "download_link": { "type": "string", "x-ms-summary": "Enlace de descarga" }
+          }
+        }
+      }
+    }
+  },
+  "securityDefinitions": {
+    "basic_auth": { "type": "basic" }
+  },
+  "security": [{ "basic_auth": [] }]
+}

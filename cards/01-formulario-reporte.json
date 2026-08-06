@@ -1,0 +1,147 @@
+{
+  "type": "AdaptiveCard",
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "version": "1.4",
+  "body": [
+    {
+      "type": "TextBlock",
+      "text": "🛠️ Reporte de incidente",
+      "weight": "Bolder",
+      "size": "Large",
+      "wrap": true
+    },
+    {
+      "type": "TextBlock",
+      "text": "Hola @{triggerOutputs()?['body/from/user/displayName']}, completá estos datos y creamos el ticket en ServiceNow.",
+      "wrap": true,
+      "spacing": "None",
+      "isSubtle": true
+    },
+    {
+      "type": "TextBlock",
+      "text": "1. Título del incidente *",
+      "weight": "Bolder",
+      "wrap": true,
+      "spacing": "Medium"
+    },
+    {
+      "type": "TextBlock",
+      "text": "Una frase corta. Ej.: \"SAP no permite iniciar sesión desde la sucursal Centro\".",
+      "wrap": true,
+      "isSubtle": true,
+      "size": "Small",
+      "spacing": "None"
+    },
+    {
+      "type": "Input.Text",
+      "id": "titulo",
+      "placeholder": "Describí el problema en una frase",
+      "maxLength": 100,
+      "isRequired": true,
+      "errorMessage": "El título es obligatorio (máximo 100 caracteres)."
+    },
+    {
+      "type": "TextBlock",
+      "text": "2. Detalle del incidente *",
+      "weight": "Bolder",
+      "wrap": true,
+      "spacing": "Medium"
+    },
+    {
+      "type": "TextBlock",
+      "text": "¿Qué estabas haciendo? ¿Qué error aparece (texto exacto)? ¿Desde cuándo pasa? ¿Le pasa a alguien más? ¿Qué probaste?",
+      "wrap": true,
+      "isSubtle": true,
+      "size": "Small",
+      "spacing": "None"
+    },
+    {
+      "type": "Input.Text",
+      "id": "detalle",
+      "isMultiline": true,
+      "placeholder": "Contanos el paso a paso y el mensaje de error completo",
+      "maxLength": 4000,
+      "isRequired": true,
+      "errorMessage": "El detalle es obligatorio."
+    },
+    {
+      "type": "TextBlock",
+      "text": "3. Aplicación o servicio afectado",
+      "weight": "Bolder",
+      "wrap": true,
+      "spacing": "Medium"
+    },
+    {
+      "type": "Input.Text",
+      "id": "servicio",
+      "placeholder": "Ej.: SAP, Outlook, VPN, impresora piso 3"
+    },
+    {
+      "type": "TextBlock",
+      "text": "4. ¿Cuánto te afecta? *",
+      "weight": "Bolder",
+      "wrap": true,
+      "spacing": "Medium"
+    },
+    {
+      "type": "Input.ChoiceSet",
+      "id": "urgencia",
+      "style": "compact",
+      "value": "3",
+      "isRequired": true,
+      "errorMessage": "Elegí una opción.",
+      "choices": [
+        { "title": "Alta - no puedo trabajar", "value": "1" },
+        { "title": "Media - puedo trabajar con dificultad", "value": "2" },
+        { "title": "Baja - es una molestia menor", "value": "3" }
+      ]
+    },
+    {
+      "type": "TextBlock",
+      "text": "5. ¿A quiénes afecta? *",
+      "weight": "Bolder",
+      "wrap": true,
+      "spacing": "Medium"
+    },
+    {
+      "type": "Input.ChoiceSet",
+      "id": "impacto",
+      "style": "compact",
+      "value": "3",
+      "isRequired": true,
+      "errorMessage": "Elegí una opción.",
+      "choices": [
+        { "title": "A toda el área / varios usuarios", "value": "1" },
+        { "title": "A un grupo pequeño", "value": "2" },
+        { "title": "Solo a mí", "value": "3" }
+      ]
+    },
+    {
+      "type": "Container",
+      "style": "attention",
+      "spacing": "Medium",
+      "items": [
+        {
+          "type": "TextBlock",
+          "text": "📷 6. Captura de pantalla completa (obligatoria)",
+          "weight": "Bolder",
+          "wrap": true
+        },
+        {
+          "type": "TextBlock",
+          "text": "Después de enviar este formulario, **respondé en este mismo hilo** adjuntando la captura con el clip 📎 (**Adjuntar › Cargar desde este dispositivo**).\n\n⚠️ No pegues la imagen con Ctrl+V: pegada queda incrustada en el mensaje y el bot no puede recuperarla. Tiene que ir como archivo adjunto.\n\nLa captura debe mostrar **la pantalla completa**, con el error visible y la barra de tareas / reloj a la vista.",
+          "wrap": true,
+          "size": "Small"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "type": "Action.Submit",
+      "title": "✅ Crear incidente en ServiceNow",
+      "style": "positive",
+      "data": { "accion": "crear_incidente" }
+    }
+  ]
+}

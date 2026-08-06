@@ -1,0 +1,435 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$connections": { "defaultValue": {}, "type": "Object" },
+    "$authentication": { "defaultValue": {}, "type": "SecureObject" }
+  },
+  "triggers": {
+    "Cuando_se_publica_un_mensaje_en_el_canal": {
+      "type": "OpenApiConnectionNotification",
+      "description": "Teams · Cuando se publica un mensaje nuevo en un canal. Las 'conditions' de abajo son las CONDICIONES DE DESENCADENADOR (Configuración > Condiciones de desencadenador). Sin ellas el bot se responde a sí mismo en bucle.",
+      "inputs": {
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "connectionName": "shared_teams",
+          "operationId": "OnNewChannelMessage"
+        },
+        "parameters": {
+          "poller/groupId": "<GUID_DEL_EQUIPO>",
+          "poller/channelId": "19:xxxxxxxx@thread.tacv2"
+        }
+      },
+      "conditions": [
+        { "expression": "@empty(coalesce(triggerOutputs()?['body/replyToId'], ''))" },
+        { "expression": "@not(equals(toLower(coalesce(triggerOutputs()?['body/from/user/id'], '')), '<object_id_entra_de_la_cuenta_que_ejecuta_el_flujo>'))" },
+        { "expression": "@not(contains(coalesce(triggerOutputs()?['body/body/content'], ''), '<!-- BIC -->'))" },
+        { "expression": "@not(empty(coalesce(triggerOutputs()?['body/from/user/id'], '')))" }
+      ],
+      "runtimeConfiguration": {
+        "concurrency": { "runs": 25 }
+      }
+    }
+  },
+  "actions": {
+    "Configuracion": {
+      "type": "Compose",
+      "description": "Pegar acá el contenido de config/configuracion.ejemplo.json con los valores reales.",
+      "runAfter": {},
+      "inputs": {
+        "teams": {
+          "teamId": "<GUID_DEL_EQUIPO>",
+          "channelId": "19:xxxxxxxx@thread.tacv2",
+          "sitioSharePoint": "https://<tenant>.sharepoint.com/sites/<SitioDelEquipo>",
+          "canalSoporteId": "19:yyyyyyyy@thread.tacv2",
+          "cuentaServicioAadId": "<object_id_entra>",
+          "marcadorBot": "<!-- BIC -->"
+        },
+        "servicenow": {
+          "instancia": "https://<empresa>.service-now.com",
+          "tabla": "incident",
+          "categoria": "<CATEGORIA_A_CONFIGURAR>",
+          "subcategoria": "",
+          "assignmentGroupSysId": "",
+          "callerFallbackSysId": "<SYS_ID_USUARIO_GENERICO>",
+          "contactType": "chat",
+          "correlationDisplay": "Teams-BotIncidentes"
+        },
+        "comportamiento": {
+          "exigirCaptura": true,
+          "maxAdjuntos": 3,
+          "tamanoMaxMb": 10,
+          "extensionesPermitidas": ["png", "jpg", "jpeg", "gif", "bmp", "webp"]
+        }
+      }
+    },
+
+    "Alcance_Proceso": {
+      "type": "Scope",
+      "runAfter": { "Configuracion": ["Succeeded"] },
+      "actions": {
+
+        "Perfil_del_usuario": {
+          "type": "OpenApiConnection",
+          "description": "Office 365 Users · Obtener perfil de usuario (V2). Devuelve mail, department, jobTitle.",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365users",
+              "connectionName": "shared_office365users",
+              "operationId": "UserProfile_V2"
+            },
+            "parameters": {
+              "id": "@triggerOutputs()?['body/from/user/id']"
+            }
+          }
+        },
+
+        "Acuse_de_recibo": {
+          "type": "OpenApiConnection",
+          "description": "Teams · Responder con un mensaje en un canal (dentro del hilo del mensaje original).",
+          "runAfter": { "Perfil_del_usuario": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+              "connectionName": "shared_teams",
+              "operationId": "PostReplyToMessage"
+            },
+            "parameters": {
+              "poster": "Flow bot",
+              "location": "Channel",
+              "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+              "body/recipient/channelId": "@outputs('Configuracion')['teams']['channelId']",
+              "parentMessageId": "@triggerOutputs()?['body/id']",
+              "body/messageBody": "<!-- BIC -->\n<p>👋 Hola <b>@{triggerOutputs()?['body/from/user/displayName']}</b>, recibí tu reporte.</p>\n<p>Te envié un formulario al canal para completar los datos del incidente. Cuando lo envíes, creo el ticket en ServiceNow y te aviso por acá.</p>"
+            }
+          }
+        },
+
+        "Formulario_reporte": {
+          "type": "OpenApiConnectionWebhook",
+          "description": "Teams · Publicar una tarjeta adaptable y esperar una respuesta. Pegar acá el contenido de cards/01-formulario-reporte.json. IMPORTANTE: configurar el tiempo de espera de la acción (Configuración > Duración) en PT8H para que la ejecución no quede abierta 30 días si el usuario nunca responde.",
+          "runAfter": { "Acuse_de_recibo": ["Succeeded"] },
+          "limit": { "timeout": "PT8H" },
+          "inputs": {
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+              "connectionName": "shared_teams",
+              "operationId": "PostCardToConversationAndWaitForResponse"
+            },
+            "parameters": {
+              "poster": "Flow bot",
+              "location": "Channel",
+              "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+              "body/recipient/channelId": "@outputs('Configuracion')['teams']['channelId']",
+              "body/messageBody": "<<< PEGAR AQUI EL JSON DE cards/01-formulario-reporte.json >>>",
+              "body/updateMessage": "✅ Reporte recibido. Estoy creando el incidente en ServiceNow...",
+              "body/shouldUpdateCard": true
+            }
+          }
+        },
+
+        "Datos_del_formulario": {
+          "type": "Compose",
+          "runAfter": { "Formulario_reporte": ["Succeeded"] },
+          "inputs": "@outputs('Formulario_reporte')?['body/data']"
+        },
+
+        "Validar_que_responde_el_autor": {
+          "type": "If",
+          "description": "Guarda: si el formulario lo completa alguien distinto al que abrió el reporte, se avisa y se cancela. La rama 'true' queda vacía a propósito: el flujo continúa después del control.",
+          "runAfter": { "Datos_del_formulario": ["Succeeded"] },
+          "expression": {
+            "and": [
+              {
+                "equals": [
+                  "@toLower(coalesce(outputs('Formulario_reporte')?['body/responder/id'], ''))",
+                  "@toLower(coalesce(triggerOutputs()?['body/from/user/id'], ''))"
+                ]
+              }
+            ]
+          },
+          "actions": {},
+          "else": {
+            "actions": {
+              "Aviso_autor_incorrecto": {
+                "type": "OpenApiConnection",
+                "runAfter": {},
+                "inputs": {
+                  "host": {
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+                    "connectionName": "shared_teams",
+                    "operationId": "PostReplyToMessage"
+                  },
+                  "parameters": {
+                    "poster": "Flow bot",
+                    "location": "Channel",
+                    "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+                    "body/recipient/channelId": "@outputs('Configuracion')['teams']['channelId']",
+                    "parentMessageId": "@triggerOutputs()?['body/id']",
+                    "body/messageBody": "<!-- BIC -->\n<p>🙋 <b>@{outputs('Formulario_reporte')?['body/responder/displayName']}</b>, este formulario le corresponde a <b>@{triggerOutputs()?['body/from/user/displayName']}</b>, que fue quien abrió el reporte.</p>\n<p>Si querés reportar otro incidente, publicá un mensaje nuevo en el canal y te mando tu propio formulario.</p>"
+                  }
+                }
+              },
+              "Terminar_por_autor_incorrecto": {
+                "type": "Terminate",
+                "runAfter": { "Aviso_autor_incorrecto": ["Succeeded", "Failed", "Skipped"] },
+                "inputs": { "runStatus": "Cancelled" }
+              }
+            }
+          }
+        },
+
+        "Buscar_usuario_en_ServiceNow": {
+          "type": "OpenApiConnection",
+          "description": "ServiceNow · Obtener registros sobre sys_user, para mapear el mail de Entra con el caller_id.",
+          "runAfter": { "Validar_que_responde_el_autor": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_service-now",
+              "connectionName": "shared_service-now",
+              "operationId": "GetRecords"
+            },
+            "parameters": {
+              "tableType": "sys_user",
+              "sysparm_query": "@concat('email=', toLower(coalesce(outputs('Perfil_del_usuario')?['body/mail'], '')), '^active=true')",
+              "sysparm_fields": "sys_id,name,email",
+              "sysparm_limit": 1,
+              "sysparm_exclude_reference_link": true
+            }
+          }
+        },
+
+        "Caller_sys_id": {
+          "type": "Compose",
+          "description": "Si el usuario no existe en sys_user, se usa el usuario genérico configurado.",
+          "runAfter": { "Buscar_usuario_en_ServiceNow": ["Succeeded"] },
+          "inputs": "@if(greater(length(coalesce(body('Buscar_usuario_en_ServiceNow')?['result'], json('[]'))), 0), first(body('Buscar_usuario_en_ServiceNow')?['result'])?['sys_id'], outputs('Configuracion')['servicenow']['callerFallbackSysId'])"
+        },
+
+        "Mensaje_original_en_texto": {
+          "type": "Compose",
+          "description": "Limpieza best-effort del HTML del mensaje de Teams para que no queden etiquetas en ServiceNow.",
+          "runAfter": { "Caller_sys_id": ["Succeeded"] },
+          "inputs": "@trim(replace(replace(replace(replace(replace(coalesce(triggerOutputs()?['body/body/content'], ''), '<br>', ' '), '</div>', ' '), '<div>', ''), '&nbsp;', ' '), '&amp;', '&'))"
+        },
+
+        "Descripcion_del_incidente": {
+          "type": "Compose",
+          "runAfter": { "Mensaje_original_en_texto": ["Succeeded"] },
+          "inputs": "@{outputs('Datos_del_formulario')?['detalle']}\n\n------------------------------------------------------------\nORIGEN: Microsoft Teams - canal de reporte de incidentes\nUsuario: @{triggerOutputs()?['body/from/user/displayName']} (@{coalesce(outputs('Perfil_del_usuario')?['body/mail'], 'sin mail')})\nÁrea: @{coalesce(outputs('Perfil_del_usuario')?['body/department'], '-')}\nPuesto: @{coalesce(outputs('Perfil_del_usuario')?['body/jobTitle'], '-')}\nServicio afectado: @{coalesce(outputs('Datos_del_formulario')?['servicio'], '-')}\nFecha del reporte: @{triggerOutputs()?['body/createdDateTime']}\nMensaje original: @{outputs('Mensaje_original_en_texto')}\nHilo de Teams: @{triggerOutputs()?['body/webUrl']}"
+        },
+
+        "Filtrar_adjuntos_de_imagen": {
+          "type": "Query",
+          "description": "Los archivos subidos con el clip llegan en body/attachments. Las imágenes PEGADAS con Ctrl+V no aparecen acá (son hostedContents de Graph) y por eso no se pueden recuperar.",
+          "runAfter": { "Descripcion_del_incidente": ["Succeeded"] },
+          "inputs": {
+            "from": "@take(coalesce(triggerOutputs()?['body/attachments'], json('[]')), outputs('Configuracion')['comportamiento']['maxAdjuntos'])",
+            "where": "@contains(outputs('Configuracion')['comportamiento']['extensionesPermitidas'], toLower(last(split(coalesce(item()?['name'], 'sin.extension'), '.'))))"
+          }
+        },
+
+        "Crear_incidente": {
+          "type": "OpenApiConnection",
+          "description": "ServiceNow · Crear registro. correlation_id guarda el id del mensaje raíz de Teams: es la clave con la que el flujo 2 encuentra este incidente cuando llega la captura.",
+          "runAfter": { "Filtrar_adjuntos_de_imagen": ["Succeeded"] },
+          "inputs": {
+            "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_service-now",
+              "connectionName": "shared_service-now",
+              "operationId": "PostRecord"
+            },
+            "parameters": {
+              "tableType": "@outputs('Configuracion')['servicenow']['tabla']",
+              "item/short_description": "@substring(outputs('Datos_del_formulario')?['titulo'], 0, min(length(outputs('Datos_del_formulario')?['titulo']), 100))",
+              "item/description": "@outputs('Descripcion_del_incidente')",
+              "item/category": "@outputs('Configuracion')['servicenow']['categoria']",
+              "item/subcategory": "@outputs('Configuracion')['servicenow']['subcategoria']",
+              "item/caller_id": "@outputs('Caller_sys_id')",
+              "item/contact_type": "@outputs('Configuracion')['servicenow']['contactType']",
+              "item/urgency": "@outputs('Datos_del_formulario')?['urgencia']",
+              "item/impact": "@outputs('Datos_del_formulario')?['impacto']",
+              "item/assignment_group": "@outputs('Configuracion')['servicenow']['assignmentGroupSysId']",
+              "item/correlation_id": "@triggerOutputs()?['body/id']",
+              "item/correlation_display": "@outputs('Configuracion')['servicenow']['correlationDisplay']"
+            }
+          }
+        },
+
+        "Numero_incidente": {
+          "type": "Compose",
+          "runAfter": { "Crear_incidente": ["Succeeded"] },
+          "inputs": "@coalesce(body('Crear_incidente')?['result']?['number'], body('Crear_incidente')?['number'], 'sin número')"
+        },
+
+        "SysId_incidente": {
+          "type": "Compose",
+          "runAfter": { "Numero_incidente": ["Succeeded"] },
+          "inputs": "@coalesce(body('Crear_incidente')?['result']?['sys_id'], body('Crear_incidente')?['sys_id'])"
+        },
+
+        "Hay_captura_adjunta": {
+          "type": "If",
+          "runAfter": { "SysId_incidente": ["Succeeded"] },
+          "expression": {
+            "and": [
+              { "greater": ["@length(body('Filtrar_adjuntos_de_imagen'))", 0] }
+            ]
+          },
+          "actions": {
+            "Adjuntar_cada_captura": {
+              "type": "Foreach",
+              "runAfter": {},
+              "foreach": "@body('Filtrar_adjuntos_de_imagen')",
+              "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+              "actions": {
+                "Descargar_archivo_de_SharePoint": {
+                  "type": "OpenApiConnection",
+                  "description": "Los adjuntos de un canal de Teams viven en la biblioteca de documentos del sitio de SharePoint del equipo. contentUrl es la URL absoluta del archivo; se convierte en ruta relativa al sitio.",
+                  "runAfter": {},
+                  "inputs": {
+                    "host": {
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline",
+                      "connectionName": "shared_sharepointonline",
+                      "operationId": "GetFileContentByPath"
+                    },
+                    "parameters": {
+                      "dataset": "@outputs('Configuracion')['teams']['sitioSharePoint']",
+                      "path": "@decodeUriComponent(replace(uriPath(item()?['contentUrl']), uriPath(outputs('Configuracion')['teams']['sitioSharePoint']), ''))",
+                      "inferContentType": true
+                    }
+                  }
+                },
+                "Adjuntar_a_ServiceNow": {
+                  "type": "OpenApiConnection",
+                  "description": "Conector personalizado 'ServiceNow Attachments' (ver connectors/servicenow-attachments/). Reemplazar apiId por el del conector creado en el entorno.",
+                  "runAfter": { "Descargar_archivo_de_SharePoint": ["Succeeded"] },
+                  "inputs": {
+                    "host": {
+                      "apiId": "/providers/Microsoft.PowerApps/apis/<REEMPLAZAR_POR_EL_ID_DEL_CONECTOR_PERSONALIZADO>",
+                      "connectionName": "shared_servicenowattachments",
+                      "operationId": "CrearAdjunto"
+                    },
+                    "parameters": {
+                      "table_name": "@outputs('Configuracion')['servicenow']['tabla']",
+                      "table_sys_id": "@outputs('SysId_incidente')",
+                      "file_name": "@item()?['name']",
+                      "Content-Type": "application/octet-stream",
+                      "body": "@body('Descargar_archivo_de_SharePoint')"
+                    }
+                  }
+                }
+              }
+            },
+            "Confirmacion_con_captura": {
+              "type": "OpenApiConnection",
+              "runAfter": { "Adjuntar_cada_captura": ["Succeeded"] },
+              "inputs": {
+                "host": {
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+                  "connectionName": "shared_teams",
+                  "operationId": "PostReplyToMessage"
+                },
+                "parameters": {
+                  "poster": "Flow bot",
+                  "location": "Channel",
+                  "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+                  "body/recipient/channelId": "@outputs('Configuracion')['teams']['channelId']",
+                  "parentMessageId": "@triggerOutputs()?['body/id']",
+                  "body/messageBody": "<!-- BIC -->\n<p>✅ <b>Incidente @{outputs('Numero_incidente')} creado en ServiceNow.</b></p>\n<ul><li><b>Título:</b> @{outputs('Datos_del_formulario')?['titulo']}</li><li><b>Servicio:</b> @{coalesce(outputs('Datos_del_formulario')?['servicio'], 'no indicado')}</li><li><b>Captura:</b> adjuntada (@{length(body('Filtrar_adjuntos_de_imagen'))} archivo/s) 📎</li></ul>\n<p><a href=\"@{concat(outputs('Configuracion')['servicenow']['instancia'], '/nav_to.do?uri=incident.do?sys_id=', outputs('SysId_incidente'))}\">Ver el incidente en ServiceNow</a></p>\n<p>Si tenés algo más para agregar, respondé en este mismo hilo.</p>"
+                }
+              }
+            }
+          },
+          "else": {
+            "actions": {
+              "Confirmacion_y_pedido_de_captura": {
+                "type": "OpenApiConnection",
+                "runAfter": {},
+                "inputs": {
+                  "host": {
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+                    "connectionName": "shared_teams",
+                    "operationId": "PostReplyToMessage"
+                  },
+                  "parameters": {
+                    "poster": "Flow bot",
+                    "location": "Channel",
+                    "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+                    "body/recipient/channelId": "@outputs('Configuracion')['teams']['channelId']",
+                    "parentMessageId": "@triggerOutputs()?['body/id']",
+                    "body/messageBody": "<!-- BIC -->\n<p>✅ <b>Incidente @{outputs('Numero_incidente')} creado en ServiceNow.</b></p>\n<p>📷 <b>Falta la captura de pantalla.</b> Respondé <u>en este mismo hilo</u> adjuntando la imagen con el clip 📎 (<b>Adjuntar › Cargar desde este dispositivo</b>).</p>\n<p>⚠️ No la pegues con Ctrl+V: pegada queda incrustada en el mensaje y no la puedo recuperar. Tiene que ir como <b>archivo adjunto</b>.</p>\n<p>La captura tiene que mostrar la <b>pantalla completa</b>, con el error visible.</p>\n<p><a href=\"@{concat(outputs('Configuracion')['servicenow']['instancia'], '/nav_to.do?uri=incident.do?sys_id=', outputs('SysId_incidente'))}\">Ver el incidente en ServiceNow</a></p>"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "Errores_detectados": {
+      "type": "Query",
+      "description": "Se ejecuta solo si algo dentro del alcance falló. result() devuelve el resultado de cada acción del alcance.",
+      "runAfter": { "Alcance_Proceso": ["Failed", "TimedOut"] },
+      "inputs": {
+        "from": "@result('Alcance_Proceso')",
+        "where": "@equals(item()?['status'], 'Failed')"
+      }
+    },
+
+    "Aviso_de_error_al_usuario": {
+      "type": "OpenApiConnection",
+      "description": "Al usuario NO se le muestra el detalle técnico del error.",
+      "runAfter": { "Errores_detectados": ["Succeeded"] },
+      "inputs": {
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "connectionName": "shared_teams",
+          "operationId": "PostReplyToMessage"
+        },
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+          "body/recipient/channelId": "@outputs('Configuracion')['teams']['channelId']",
+          "parentMessageId": "@triggerOutputs()?['body/id']",
+          "body/messageBody": "<!-- BIC -->\n<p>❌ No pude crear el incidente en ServiceNow.</p>\n<p>Ya avisé al equipo de soporte. Si es urgente, comunicate por el canal habitual de la mesa de ayuda.</p>\n<p><i>Referencia técnica: @{workflow()?['run']?['name']}</i></p>"
+        }
+      }
+    },
+
+    "Notificar_a_soporte": {
+      "type": "OpenApiConnection",
+      "description": "Teams · Publicar mensaje en el canal privado de soporte, con el detalle técnico.",
+      "runAfter": { "Aviso_de_error_al_usuario": ["Succeeded", "Failed", "Skipped"] },
+      "inputs": {
+        "host": {
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+          "connectionName": "shared_teams",
+          "operationId": "PostMessageToConversation"
+        },
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Channel",
+          "body/recipient/groupId": "@outputs('Configuracion')['teams']['teamId']",
+          "body/recipient/channelId": "@outputs('Configuracion')['teams']['canalSoporteId']",
+          "body/messageBody": "<!-- BIC -->\n<p>❌ <b>Falla en el bot de incidentes</b></p>\n<p><b>Usuario:</b> @{triggerOutputs()?['body/from/user/displayName']}<br><b>Ejecución:</b> @{workflow()?['run']?['name']}<br><b>Acción:</b> @{first(body('Errores_detectados'))?['name']}<br><b>Error:</b> @{first(body('Errores_detectados'))?['error']?['message']}</p>\n<p><a href=\"@{triggerOutputs()?['body/webUrl']}\">Ir al mensaje original</a></p>"
+        }
+      }
+    },
+
+    "Terminar_con_error": {
+      "type": "Terminate",
+      "runAfter": { "Notificar_a_soporte": ["Succeeded", "Failed", "Skipped"] },
+      "inputs": {
+        "runStatus": "Failed",
+        "runError": {
+          "code": "BIC_ERROR",
+          "message": "@{first(body('Errores_detectados'))?['error']?['message']}"
+        }
+      }
+    }
+  }
+}

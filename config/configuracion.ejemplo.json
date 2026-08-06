@@ -1,0 +1,46 @@
+{
+  "_comentario": "Copiar este objeto dentro de la acción 'Componer' llamada 'Configuracion' que está al inicio de cada flujo. Reemplazar TODOS los valores entre < >.",
+
+  "teams": {
+    "teamId": "<GUID_DEL_EQUIPO>",
+    "channelId": "19:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@thread.tacv2",
+    "sitioSharePoint": "https://<tenant>.sharepoint.com/sites/<SitioDelEquipo>",
+    "canalSoporteId": "19:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy@thread.tacv2",
+    "cuentaServicioAadId": "<OBJECT_ID_ENTRA_DE_LA_CUENTA_QUE_EJECUTA_EL_FLUJO>",
+    "marcadorBot": "<!-- BIC -->"
+  },
+
+  "servicenow": {
+    "instancia": "https://<empresa>.service-now.com",
+    "tabla": "incident",
+    "categoria": "<CATEGORIA_A_CONFIGURAR>",
+    "subcategoria": "",
+    "assignmentGroupSysId": "",
+    "callerFallbackSysId": "<SYS_ID_DEL_USUARIO_GENERICO_DE_TEAMS>",
+    "contactType": "chat",
+    "correlationDisplay": "Teams-BotIncidentes",
+    "businessServiceSysId": "",
+    "estadoInicial": "1"
+  },
+
+  "comportamiento": {
+    "exigirCaptura": true,
+    "maxAdjuntos": 3,
+    "tamanoMaxMb": 10,
+    "extensionesPermitidas": ["png", "jpg", "jpeg", "gif", "bmp", "webp"],
+    "publicarAcuseDeRecibo": true,
+    "idiomaMensajes": "es"
+  },
+
+  "urgencias": [
+    { "title": "Alta - no puedo trabajar", "value": "1" },
+    { "title": "Media - trabajo con dificultad", "value": "2" },
+    { "title": "Baja - molestia menor", "value": "3" }
+  ],
+
+  "impactos": [
+    { "title": "Toda el área / varios usuarios", "value": "1" },
+    { "title": "Un grupo pequeño", "value": "2" },
+    { "title": "Solo yo", "value": "3" }
+  ]
+}

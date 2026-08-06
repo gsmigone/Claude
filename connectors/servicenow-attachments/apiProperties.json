@@ -1,0 +1,27 @@
+{
+  "properties": {
+    "connectionParameters": {
+      "username": {
+        "type": "securestring",
+        "uiDefinition": {
+          "displayName": "Usuario de integración de ServiceNow",
+          "description": "Usuario de servicio con rol para escribir en sys_attachment (ej. svc_teams_bot).",
+          "tooltip": "No usar una cuenta nominal de persona.",
+          "constraints": { "clearText": true, "required": "true" }
+        }
+      },
+      "password": {
+        "type": "securestring",
+        "uiDefinition": {
+          "displayName": "Contraseña",
+          "description": "Contraseña del usuario de integración.",
+          "tooltip": "Se guarda cifrada en la conexión, no en el flujo.",
+          "constraints": { "clearText": false, "required": "true" }
+        }
+      }
+    },
+    "iconBrandColor": "#293E40",
+    "capabilities": [],
+    "policyTemplateInstances": []
+  }
+}
