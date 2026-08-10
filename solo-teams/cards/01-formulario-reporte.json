@@ -1,0 +1,76 @@
+{
+  "type": "AdaptiveCard",
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "version": "1.4",
+  "body": [
+    {
+      "type": "TextBlock",
+      "text": "🛠️ Datos del incidente",
+      "weight": "Bolder",
+      "size": "Large",
+      "wrap": true
+    },
+    {
+      "type": "TextBlock",
+      "text": "Hola @{triggerOutputs()?['body/from/user/displayName']}, ya recibí tu captura. Completá estos dos datos y publico el aviso en el canal.",
+      "wrap": true,
+      "spacing": "None",
+      "isSubtle": true
+    },
+    {
+      "type": "TextBlock",
+      "text": "1. Título del incidente *",
+      "weight": "Bolder",
+      "wrap": true,
+      "spacing": "Medium"
+    },
+    {
+      "type": "TextBlock",
+      "text": "Una frase corta. Ej.: \"SAP no permite iniciar sesión desde la sucursal Centro\".",
+      "wrap": true,
+      "isSubtle": true,
+      "size": "Small",
+      "spacing": "None"
+    },
+    {
+      "type": "Input.Text",
+      "id": "titulo",
+      "placeholder": "Describí el problema en una frase",
+      "maxLength": 100,
+      "isRequired": true,
+      "errorMessage": "El título es obligatorio (máximo 100 caracteres)."
+    },
+    {
+      "type": "TextBlock",
+      "text": "2. Descripción general *",
+      "weight": "Bolder",
+      "wrap": true,
+      "spacing": "Medium"
+    },
+    {
+      "type": "TextBlock",
+      "text": "¿Qué estabas haciendo? ¿Qué error aparece (texto exacto)? ¿Desde cuándo pasa? ¿Le pasa a alguien más? ¿Qué probaste?",
+      "wrap": true,
+      "isSubtle": true,
+      "size": "Small",
+      "spacing": "None"
+    },
+    {
+      "type": "Input.Text",
+      "id": "detalle",
+      "isMultiline": true,
+      "placeholder": "Contanos el paso a paso y el mensaje de error completo",
+      "maxLength": 4000,
+      "isRequired": true,
+      "errorMessage": "La descripción es obligatoria."
+    }
+  ],
+  "actions": [
+    {
+      "type": "Action.Submit",
+      "title": "📣 Publicar el incidente en el canal",
+      "style": "positive",
+      "data": { "accion": "publicar_incidente" }
+    }
+  ]
+}

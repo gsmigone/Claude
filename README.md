@@ -1,4 +1,19 @@
-# Bot de incidentes · Teams → ServiceNow (solo Power Automate)
+# Bot de incidentes en Teams · Power Automate
+
+Este repositorio tiene **dos versiones** del mismo bot. Elegí por dónde entrar:
+
+| Versión | Qué hace | Requisitos |
+|---|---|---|
+| 🟢 **[`solo-teams/`](solo-teams/)** | Recibe el reporte, pide título, descripción y captura, y publica el aviso de nuevo incidente **en el mismo canal**. | Solo el conector estándar de Teams. **Sin licencia premium.** |
+| 🔵 **Raíz de este repositorio** (lo que sigue abajo) | Todo lo anterior **más** la creación del incidente en ServiceNow, con la captura adjunta y el número real de ticket. | Conector de ServiceNow (premium) + usuario de integración. |
+
+Si estás empezando, andá a **[`solo-teams/GUIA-PASO-A-PASO.md`](solo-teams/GUIA-PASO-A-PASO.md)**:
+es una guía click por click para alguien que nunca usó Power Automate. Las dos versiones
+comparten la misma estructura, así que después migrar a ServiceNow es incremental.
+
+---
+
+# Versión con ServiceNow
 
 Proyecto para un "bot" de reporte de incidentes en un canal de Microsoft Teams,
 construido **únicamente con Power Automate y ServiceNow**, sin Copilot Studio ni
@@ -45,7 +60,8 @@ Bot       ─ 📎 Listo, adjunté 1 archivo al incidente INC0012345.
 | `config/mapeo-servicenow.md` | Mapeo campo a campo Teams → tabla `incident`. |
 | `connectors/servicenow-attachments/` | Conector personalizado para adjuntar archivos a ServiceNow. |
 | `solution/` + `scripts/build_solution.py` | Empaquetado opcional como solución de Power Platform. |
-| `scripts/validar.py` | Valida que los JSON del repo estén bien formados y coherentes entre sí. |
+| `scripts/build_paquete_teams.py` | Empaquetado de la versión `solo-teams/` como paquete de importación heredado. |
+| `scripts/validar.py` | Valida que los JSON del repo estén bien formados y coherentes entre sí (las dos versiones). |
 
 ### Orden de lectura
 

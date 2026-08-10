@@ -103,6 +103,32 @@ def validar_tarjeta(ruta: Path, tarjeta: dict) -> set[str]:
 
 # --------------------------------------------------------------------------- 3-5
 REF_ACCION = re.compile(r"(?:outputs|body|actions|result)\('([^']+)'\)")
+MARCADOR = re.compile(r"<!--\s*[A-Za-z0-9_-]+\s*-->")
+
+
+def revisar_marcador(nombre: str, flujo: dict, marcador: str) -> None:
+    """Todo mensaje que el bot publica tiene que llevar el marcador anti-bucle."""
+
+    def recorrer(nodo):
+        if isinstance(nodo, dict):
+            entradas = nodo.get("inputs")
+            parametros = entradas.get("parameters") if isinstance(entradas, dict) else None
+            if isinstance(parametros, dict):
+                cuerpo = parametros.get("body/messageBody")
+                if isinstance(cuerpo, str) and marcador not in cuerpo:
+                    if cuerpo.startswith("<<<"):
+                        return  # marcador de posición de la tarjeta
+                    error(
+                        f"{nombre}: hay un mensaje del bot que no lleva '{marcador}'. "
+                        f"Sin el marcador, ese mensaje vuelve a disparar el flujo."
+                    )
+            for valor in nodo.values():
+                recorrer(valor)
+        elif isinstance(nodo, list):
+            for valor in nodo:
+                recorrer(valor)
+
+    recorrer(flujo.get("actions", {}))
 
 
 def acciones_del_flujo(acciones: dict, acumulado: dict[str, list[str]], padre: str = "") -> None:
@@ -137,11 +163,14 @@ def validar_flujo(ruta: Path, flujo: dict) -> set[str]:
             )
         else:
             textos = " ".join(c.get("expression", "") for c in trigger["conditions"])
-            if "<!-- BIC -->" not in textos:
+            marcadores = MARCADOR.findall(textos)
+            if not marcadores:
                 error(
-                    f"{nombre}: ninguna condición del disparador filtra por el marcador "
-                    f"'<!-- BIC -->' (protección anti-bucle)"
+                    f"{nombre}: ninguna condición del disparador filtra por un marcador "
+                    f"HTML del tipo '<!-- XXX -->' (protección anti-bucle)"
                 )
+            else:
+                revisar_marcador(nombre, flujo, marcadores[0])
         simultaneidad = (
             trigger.get("runtimeConfiguration", {}).get("concurrency", {}).get("runs")
         )
@@ -183,8 +212,15 @@ def validar_flujo(ruta: Path, flujo: dict) -> set[str]:
 
     revisar_run_after(flujo.get("actions", {}))
 
-    campos = set(re.findall(r"Datos_del_formulario'\)\?\['([^']+)'\]", texto))
-    return campos
+    return campos_de_formulario(texto)
+
+
+CAMPO_FORMULARIO = re.compile(r"(?:Datos_del_formulario|Datos)'\)\?\['([^']+)'\]")
+
+
+def campos_de_formulario(texto: str) -> set[str]:
+    """Campos del formulario que se leen desde una definición o una tarjeta."""
+    return set(CAMPO_FORMULARIO.findall(texto))
 
 
 # --------------------------------------------------------------------------- 7
@@ -208,37 +244,77 @@ def validar_configuracion(flujos: dict[Path, dict], ejemplo: dict) -> None:
 
 
 # --------------------------------------------------------------------------- main
+def variantes() -> list[Path]:
+    """Cada carpeta que contiene flows/ y cards/ es una variante del proyecto."""
+    encontradas = [RAIZ] if (RAIZ / "flows").is_dir() else []
+    for ruta in sorted(RAIZ.iterdir()):
+        if ruta.is_dir() and not ruta.name.startswith(".") and (ruta / "flows").is_dir():
+            encontradas.append(ruta)
+    return encontradas
+
+
+def validar_variante(base: Path, cargados: dict[Path, object]) -> None:
+    print(f"\n[{base.name if base != RAIZ else 'raíz (con ServiceNow)'}]")
+
+    ruta_tarjeta = base / "cards" / "01-formulario-reporte.json"
+    campos_tarjeta: set[str] = set()
+    if ruta_tarjeta in cargados:
+        campos_tarjeta = validar_tarjeta(ruta_tarjeta, cargados[ruta_tarjeta])
+        print(f"  tarjeta: campos {sorted(campos_tarjeta)}")
+
+    flujos = {
+        r: d
+        for r, d in cargados.items()
+        if r.parent == base / "flows" and isinstance(d, dict)
+    }
+    campos_usados: set[str] = set()
+    acciones_conocidas: set[str] = set()
+    for ruta, flujo in flujos.items():
+        campos_usados |= validar_flujo(ruta, flujo)
+        acciones = {}
+        acciones_del_flujo(flujo.get("actions", {}), acciones)
+        acciones_conocidas |= set(acciones)
+        print(f"  flujo: {ruta.name}")
+
+    # Las tarjetas también llevan expresiones: se comprueban contra los flujos.
+    for ruta, datos in cargados.items():
+        if ruta.parent != base / "cards":
+            continue
+        texto = json.dumps(datos, ensure_ascii=False)
+        campos_usados |= campos_de_formulario(texto)
+        for referencia in sorted(set(REF_ACCION.findall(texto))):
+            if referencia not in acciones_conocidas:
+                error(
+                    f"{ruta.relative_to(RAIZ)}: referencia a la acción '{referencia}', "
+                    f"que no existe en ningún flujo de esta variante"
+                )
+
+    faltantes = campos_usados - campos_tarjeta
+    if faltantes:
+        error(
+            f"{base.name}: los flujos leen campos que la tarjeta no define: "
+            f"{', '.join(sorted(faltantes))}"
+        )
+    sin_usar = campos_tarjeta - campos_usados
+    if sin_usar:
+        aviso(
+            f"{base.name}: campos de la tarjeta que ningún flujo lee: "
+            f"{', '.join(sorted(sin_usar))}"
+        )
+
+    ruta_config = base / "config" / "configuracion.ejemplo.json"
+    if ruta_config in cargados:
+        validar_configuracion(flujos, cargados[ruta_config])
+
+
 def main() -> int:
     print("Validando el proyecto...\n")
 
     cargados = json_bien_formados()
     print(f"  {len(cargados)} archivos JSON leídos")
 
-    ruta_tarjeta = RAIZ / "cards" / "01-formulario-reporte.json"
-    campos_tarjeta: set[str] = set()
-    if ruta_tarjeta in cargados:
-        campos_tarjeta = validar_tarjeta(ruta_tarjeta, cargados[ruta_tarjeta])
-        print(f"  tarjeta: campos {sorted(campos_tarjeta)}")
-
-    flujos = {r: d for r, d in cargados.items() if r.parent.name == "flows"}
-    campos_usados: set[str] = set()
-    for ruta, flujo in flujos.items():
-        campos_usados |= validar_flujo(ruta, flujo)
-        print(f"  flujo: {ruta.name}")
-
-    faltantes = campos_usados - campos_tarjeta
-    if faltantes:
-        error(
-            f"los flujos leen campos que la tarjeta no define: "
-            f"{', '.join(sorted(faltantes))}"
-        )
-    sin_usar = campos_tarjeta - campos_usados
-    if sin_usar:
-        aviso(f"campos de la tarjeta que ningún flujo lee: {', '.join(sorted(sin_usar))}")
-
-    ruta_config = RAIZ / "config" / "configuracion.ejemplo.json"
-    if ruta_config in cargados:
-        validar_configuracion(flujos, cargados[ruta_config])
+    for base in variantes():
+        validar_variante(base, cargados)
 
     print()
     for msg in avisos:
