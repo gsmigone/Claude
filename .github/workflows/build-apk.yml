@@ -13,9 +13,20 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Sin daemons: en los runners el daemon de Kotlin a veces se cuelga y el paso
+  # se queda sin salida hasta el timeout.
+  GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain
+  GRADLE_ARGS: --no-daemon --console=plain --stacktrace
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -29,13 +40,26 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Entorno
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" || true
+          ls "$ANDROID_HOME/build-tools" || true
+          java -version
 
-      - name: Build APKs
-        run: ./gradlew assembleDebug assembleRelease --stacktrace
+      - name: Compilar la app
+        timeout-minutes: 15
+        run: ./gradlew $GRADLE_ARGS :app:assembleDebug < /dev/null
 
-      - name: Rename APKs
+      - name: Tests
+        timeout-minutes: 10
+        run: ./gradlew $GRADLE_ARGS :app:testDebugUnitTest < /dev/null
+
+      - name: APK de release
+        timeout-minutes: 10
+        run: ./gradlew $GRADLE_ARGS :app:assembleRelease < /dev/null
+
+      - name: Juntar APKs
         run: |
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk out/unanimo.apk
@@ -55,6 +79,7 @@ jobs:
         with:
           name: test-report
           path: app/build/reports/tests/
+          if-no-files-found: ignore
 
       - name: Publicar release
         if: github.event_name == 'workflow_dispatch' && inputs.publish_release

@@ -16,13 +16,19 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 
 /**
  * Partida completa de punta a punta: un anfitrión y dos invitados hablando
  * por sockets reales (localhost), igual que dos celulares en el mismo WiFi.
  */
 class NetworkIntegrationTest {
+
+    /** Ningún test de red puede colgar el build. */
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(90)
 
     private class Watcher(scope: CoroutineScope, transport: Transport) {
         @Volatile var myId: Int = -1
